@@ -110,3 +110,20 @@ def compute_RV(tau_hat, S2):
     it can fully account for the observed estimate.  A small RV means the conclusion is fragile.
     """
     return abs(tau_hat) / np.sqrt(max(S2, 1e-15))
+
+def compute_RV_sig(tau_hat, se, S2, alpha=0.05):
+    """
+    Significance-based Robustness Value: minimum equal confounding (C_Y²=C_D²=k)
+    such that B equals the lower edge of the confidence interval, i.e. B = |tau_hat| - z*SE.
+
+    Returns 0 when the estimate wis already non-significant (|tau_hat| ≤ z·SE).
+
+    Interpretation: confounding strength required to push the result to the significance
+    boundary.  Mirrors the Cinelli & Hazlett (2020) significance RV in the Chernozhukov
+    parameterization.  Exhibits the same V-shape failure mode as sig_slack under
+    opposite-direction confounding strong enough to flip the sign of tau_hat.
+    """
+    from scipy.stats import norm
+    z = norm.ppf(1 - alpha / 2)
+    lower_ci = abs(tau_hat) - z * se
+    return max(0.0, lower_ci) / np.sqrt(max(S2, 1e-15))
