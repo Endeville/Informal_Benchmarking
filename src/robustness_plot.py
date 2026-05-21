@@ -1,20 +1,18 @@
 """
 Robustness contour plot for OVB sensitivity analysis.
 
-The contour shows all (C_D², C_Y²) pairs where the bias bound B equals |tau_hat|.
-Points above (and to the right of) the contour fall in the "danger zone" — a confounder
-with those partial-R² values could fully explain the estimated treatment effect.
+Each isoline shows all (C_D², C_Y²) pairs where B equals a fixed fraction of |tau_hat|.
+The outermost (solid) line is B = |tau_hat| — the danger boundary where the bound
+fully explains the estimate. Inner dashed lines show B = 0.75|τ̂|, 0.5|τ̂|, 0.25|τ̂|,
+giving the practitioner a sense of how far the LOO benchmark points sit from the boundary.
 
-LOO benchmark points are plotted as reference marks: if all of them lie below the contour,
-the conclusion survives confounders at least as strong as any observed covariate.
-
-Oracle entries (produced when A_true is passed to loo_benchmark) are auto-detected by the
-'oracle' key and plotted as gold stars, showing where the true confounder actually sits.
+LOO benchmark points are overlaid as coloured dots; A_true (oracle) as a gold star.
 """
 
 import numpy as np
 import matplotlib.pyplot as plt
-from ovb_formula import compute_RV
+
+_ISOLINE_FRACTIONS = [1.0, 0.75, 0.5, 0.25]   # B / |tau_hat|
 
 
 def plot_robustness_contour(tau_hat, S2, loo_results, ax=None, title="Robustness Contour",
@@ -34,12 +32,14 @@ def plot_robustness_contour(tau_hat, S2, loo_results, ax=None, title="Robustness
     Returns
     -------
     ax : the Axes used
-    RV : float — Robustness Value (also marked on the plot when RV ≤ 1)
+    RV : float — RV_q: point on C_Y²=C_D² diagonal where B=|tau_hat|.
+                 Marked with a diamond when RV ≤ 1.
     """
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 6))
 
-    RV = compute_RV(tau_hat, S2)
+    # RV_q = |tau_hat| / sqrt(S²): equal-strength diagonal crossing
+    RV = abs(tau_hat) / np.sqrt(max(S2, 1e-15))
 
     loo_only = [r for r in loo_results if not r.get('oracle')]
     oracle   = [r for r in loo_results if r.get('oracle')]
@@ -52,16 +52,24 @@ def plot_robustness_contour(tau_hat, S2, loo_results, ax=None, title="Robustness
 
     c_d2_range = np.linspace(1e-4, x_max, 600)
 
-    # Contour: C_Y² = tau_hat² / (S² · C_D²)
-    c_y2_contour = tau_hat ** 2 / (S2 * c_d2_range)
-    mask = c_y2_contour <= y_max
+    # Multi-isoline contours: B = f · |tau_hat|  →  C_Y² = (f·tau_hat)² / (S² · C_D²)
+    colors_iso   = ['black', '#444444', '#777777', '#aaaaaa']
+    styles_iso   = ['-',     '--',      '--',       '--']
+    linewidths   = [2.0,     1.2,       1.2,        1.2]
 
-    ax.plot(c_d2_range[mask], c_y2_contour[mask],
-            color='black', linewidth=2,
-            label=r'$B = |\hat{\tau}|$  (danger boundary)')
-    ax.fill_between(c_d2_range[mask], c_y2_contour[mask], y_max,
-                    color='crimson', alpha=0.08,
-                    label=r'Danger zone  ($B \geq |\hat{\tau}|$)')
+    for frac, col, ls, lw in zip(_ISOLINE_FRACTIONS, colors_iso, styles_iso, linewidths):
+        c_y2_iso = (frac * tau_hat) ** 2 / (S2 * c_d2_range)
+        mask = c_y2_iso <= y_max
+        if frac == 1.0:
+            ax.plot(c_d2_range[mask], c_y2_iso[mask], color=col, linewidth=lw, linestyle=ls,
+                    label=r'$B = |\hat{\tau}|$  (danger boundary)')
+            ax.fill_between(c_d2_range[mask], c_y2_iso[mask], y_max,
+                            color='crimson', alpha=0.07,
+                            label=r'Danger zone  ($B \geq |\hat{\tau}|$)')
+        else:
+            pct = int(frac * 100)
+            ax.plot(c_d2_range[mask], c_y2_iso[mask], color=col, linewidth=lw, linestyle=ls,
+                    label=fr'$B = {pct}\%\,|\hat{{\tau}}|$')
 
     # LOO benchmark points
     colors = plt.cm.tab10(np.linspace(0, 0.9, len(loo_only)))
@@ -71,18 +79,18 @@ def plot_robustness_contour(tau_hat, S2, loo_results, ax=None, title="Robustness
         ax.annotate(r['covariate'], (r['C_D2'], r['C_Y2']),
                     textcoords='offset points', xytext=(6, 4), fontsize=9)
 
-    # Oracle / true A point — auto-detected from loo_benchmark(A_true=...)
+    # Oracle / true A point
     for r in oracle:
         ax.scatter(r['C_D2'], r['C_Y2'], marker='*', color='goldenrod', s=260, zorder=7,
                    label=f"True A  (B={r['B']:.3f})")
         ax.annotate('A_true', (r['C_D2'], r['C_Y2']),
                     textcoords='offset points', xytext=(6, 4), fontsize=9, fontweight='bold')
 
-    # RV point on the C_Y² = C_D² diagonal
+    # RV_q point on the C_Y² = C_D² diagonal
     if RV <= 1.0:
         ax.scatter([RV], [RV], marker='D', color='black', s=110, zorder=6,
-                   label=f'RV = {RV:.3f}')
-        ax.annotate(f'RV = {RV:.3f}', (RV, RV),
+                   label=fr'$RV_q = {RV:.3f}$')
+        ax.annotate(fr'$RV_q={RV:.3f}$', (RV, RV),
                     textcoords='offset points', xytext=(6, -14), fontsize=9,
                     fontweight='bold')
 
