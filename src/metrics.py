@@ -1,11 +1,14 @@
 """
-Layer-1 evaluation metrics for OVB sensitivity analysis experiments.
+Sweep-level evaluation metrics for OVB sensitivity analysis experiments.
 
-Functions accept per-trial arrays of shape (n_multipliers, n_trials) and return
-(n_multipliers,) sweep summaries — suitable for direct cross-experiment comparison.
+Accepts per-trial arrays of shape (n_multipliers, n_trials) and returns
+(n_multipliers,) sweep summaries for cross-experiment comparison.
 
-The sweep_auc() function compresses an entire coverage-vs-multiplier curve into a
-single number per metric, enabling Exp 1 / Exp 2 / Exp 3 to sit on the same axes.
+  sign_error_rate      — fraction of trials with sign(τ̂) ≠ sign(τ_true)
+  bound_efficiency     — mean B_max/|τ̂| and (B_max − |OVB|) on valid trials
+  decision_quality     — false-reassurance and false-alarm rates for an RV rule
+  sweep_auc            — AUC of a diagnostic score vs. coverage-failure label
+  compute_sweep_metrics — convenience wrapper returning all Layer-1 metrics at once
 """
 import numpy as np
 

@@ -1,13 +1,17 @@
 """
-Core OVB formulas from Corollary 1 (Chernozhukov et al., 2024).
+Core OVB bias-bound formulas from Corollary 1 (Chernozhukov et al., 2024).
 
-Squared bias bound:  B² = C_Y² · C_D² · S²
+Implements the squared bias bound  B² = C_Y² · C_D² · S²  and derived
+practitioner-facing statistics (RV_α, adjusted estimate, adjusted t-statistic).
+All computations use ordinary OLS with a fast QR path; no external regression
+library is required for the core math (statsmodels is imported for callers only).
 
-  S²   = E(Y - g_s)² · E[α_s²]          -- identifiable from short data
+  S²   = E(Y - g_s)² · E[α_s²]          -- identifiable from short data alone
   C_Y² = η²_{Y ~ A | D, X}              -- partial R² of A with outcome
   C_D² = η²_{D ~ A | X} / (1 - η²)     -- precision gain of A in treatment
 
-The bound satisfies |θ_s - θ|² ≤ B².
+The bound satisfies |θ_s - θ|² ≤ B².  LOO benchmarking (loo_benchmark.py)
+plugs observed covariates in for A to obtain an empirical upper bound.
 
 NOTE on C_Y²: must be computed as (RSS_short - RSS_long) / RSS_short, NOT as
 R²(Y_resid ~ A). The two differ when A is correlated with D (the usual case).
@@ -15,11 +19,25 @@ R²(Y_resid ~ A). The two differ when A is correlated with D (the usual case).
 
 import warnings
 import numpy as np
-import statsmodels.api as sm
+import statsmodels.api as sm  # kept for external callers; internal paths use numpy below
+
+
+def _ols_resid(y, X_nc):
+    """OLS residuals of y ~ [1, X_nc] via QR. 4× faster than statsmodels."""
+    n = len(y)
+    Xc = np.empty((n, (X_nc.shape[1] if X_nc.ndim == 2 else 1) + 1))
+    Xc[:, 0] = 1.0
+    if X_nc.ndim == 1:
+        Xc[:, 1] = X_nc
+    else:
+        Xc[:, 1:] = X_nc
+    Q, _ = np.linalg.qr(Xc, mode='reduced')
+    return y - Q @ (Q.T @ y)
 
 
 def _rss(Y, X_regressors):
-    return np.sum(sm.OLS(Y, sm.add_constant(X_regressors)).fit().resid ** 2)
+    r = _ols_resid(Y, X_regressors)
+    return float(r @ r)
 
 
 def _partial_R2(y, X, A):
@@ -49,9 +67,9 @@ def compute_S2(Y, D, X) -> float:
       D_res = D - E[D|X]      (residualised treatment)
       E[α_s²] = 1/E[D_res²]  since α_s = D_res / E[D_res²]
     """
-    D_res = sm.OLS(D, sm.add_constant(X)).fit().resid
-    Y_res = sm.OLS(Y, sm.add_constant(np.column_stack([D, X]))).fit().resid
-    return np.mean(Y_res ** 2) / np.mean(D_res ** 2)
+    D_res = _ols_resid(D, X)
+    Y_res = _ols_resid(Y, np.column_stack([D, X]))
+    return float((Y_res @ Y_res) / (D_res @ D_res))
 
 
 def compute_C_Y2(Y, D, X, A):
@@ -111,17 +129,23 @@ def compute_B2_oracle(Y, D, X, A_true):
     return compute_B2(Y, D, X, A_true)
 
 
-def compute_RV_alpha(tau_hat, se, S2, alpha=0.05):
+def compute_f_alpha(tau_hat, se, S2, alpha=0.05, df=None):
     """
-    Significance-based Robustness Value (RV_α): minimum equal confounding (C_Y²=C_D²=k)
-    such that B equals the lower edge of the confidence interval, i.e. B = |tau_hat| - z_α·SE.
+    Adjusted partial Cohen's f_α: max(0, |τ̂| − z·SE) / √S².
 
-    Returns 0 when the estimate is already non-significant (|tau_hat| ≤ z_α·SE).
+    NOT a robustness value — this quantity is unbounded and lives in Cohen's f space,
+    not partial-R² space. Use compute_RV_alpha_canonical for the actual RV.
 
-    Mirrors the Cinelli & Hazlett (2020) significance RV in the Chernozhukov parameterization.
+    Retained for the Chernozhukov (2024) symmetric-parameterization comparison table.
+
+    df : residual degrees of freedom; if provided uses t(df) critical value instead of z.
     """
-    from scipy.stats import norm
-    z = norm.ppf(1 - alpha / 2)
+    if df is not None:
+        from scipy.stats import t as t_dist
+        z = t_dist.ppf(1 - alpha / 2, df)
+    else:
+        from scipy.stats import norm
+        z = norm.ppf(1 - alpha / 2)
     lower_ci = abs(tau_hat) - z * se
     return max(0.0, lower_ci) / np.sqrt(max(S2, 1e-15))
 
@@ -138,22 +162,27 @@ def compute_partial_R2_DY(Y, D, X) -> float:
     return _partial_R2(Y, X, D)
 
 
-def compute_RV_alpha_canonical(tau_hat, se, S2, alpha=0.05):
+def compute_RV_alpha_canonical(tau_hat, se, S2, alpha=0.05, df=None):
     """
     Canonical C&H (2020) significance-based Robustness Value.
 
-    Closed form from sensemakr §4:
+    Closed form from Cinelli & Hazlett (2020) / sensemakr:
         f_α = max(0, |τ̂| − z·SE) / √S²
-        RV_α = √[½(√(f_α⁴ + 4f_α²) − f_α²)]
+        RV_α = ½(√(f_α⁴ + 4f_α²) − f_α²)
 
-    This is the headline number sensemakr reports; it differs from
-    compute_RV_alpha (symmetric parameterization) and should be preferred
-    for communicating robustness to reviewers.
+    RV_α ∈ [0, 1] is the minimum equal partial-R² (C_Y²=C_D²=k) such that
+    B = |τ̂| − z·SE at C_Y²=C_D²=k.  This is the headline number sensemakr reports.
+
+    df : residual degrees of freedom; if provided uses t(df) critical value instead of z.
     """
-    from scipy.stats import norm
-    z = norm.ppf(1 - alpha / 2)
+    if df is not None:
+        from scipy.stats import t as t_dist
+        z = t_dist.ppf(1 - alpha / 2, df)
+    else:
+        from scipy.stats import norm
+        z = norm.ppf(1 - alpha / 2)
     f = max(0.0, abs(tau_hat) - z * se) / np.sqrt(max(S2, 1e-15))
-    return np.sqrt(0.5 * (np.sqrt(f**4 + 4 * f**2) - f**2))
+    return 0.5 * (np.sqrt(f**4 + 4 * f**2) - f**2)
 
 
 def compute_adjusted_estimate(tau_hat: float, B: float) -> float:

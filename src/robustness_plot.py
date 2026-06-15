@@ -1,6 +1,9 @@
 """
 Robustness contour plot for OVB sensitivity analysis.
 
+Renders a (C_D², C_Y²) contour plot used to communicate LOO sensitivity results
+to practitioners.  Consumed by experiment notebooks after calling loo_benchmark().
+
 Each isoline shows all (C_D², C_Y²) pairs where B equals a fixed fraction of |tau_hat|.
 The outermost (solid) line is B = |tau_hat| — the danger boundary where the bound
 fully explains the estimate. Inner dashed lines show B = 0.75|τ̂|, 0.5|τ̂|, 0.25|τ̂|,
@@ -31,22 +34,26 @@ def plot_robustness_contour(tau_hat, S2, loo_results, ax=None, title="Robustness
 
     Returns
     -------
-    ax : the Axes used
-    RV : float — RV_q: point on C_Y²=C_D² diagonal where B=|tau_hat|.
-                 Marked with a diamond when RV ≤ 1.
+    ax  : the Axes used
+    f_q : float — |τ̂|/√S²; the C_D²=C_Y² diagonal crossing of the danger isoline
+          in this (C_D², C_Y²) parameterisation. This is Cohen's f, not the partial-R²
+          robustness value RV_q. Marked with a diamond when f_q ≤ 1.
     """
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 6))
 
-    # RV_q = |tau_hat| / sqrt(S²): equal-strength diagonal crossing
-    RV = abs(tau_hat) / np.sqrt(max(S2, 1e-15))
+    # f_q = |tau_hat| / sqrt(S²): equal-strength diagonal crossing in (C_D², C_Y²) space.
+    # NOTE: this is Cohen's f, not the partial-R² robustness value RV_q. In (C_D², C_Y²)
+    # coordinates the danger isoline B=|τ̂| crosses the diagonal C_D²=C_Y² at (f_q, f_q),
+    # whereas sensemakr's RV_q lives in partial-R² space and requires the canonical transform.
+    f_q = abs(tau_hat) / np.sqrt(max(S2, 1e-15))
 
     loo_only = [r for r in loo_results if not r.get('oracle')]
     oracle   = [r for r in loo_results if r.get('oracle')]
 
     c_d2_vals = [r['C_D2'] for r in loo_only]
     if x_max is None:
-        x_max = max(max(c_d2_vals) * 1.6, RV * 2.0, 0.4) if c_d2_vals else 0.4
+        x_max = max(max(c_d2_vals) * 1.6, f_q * 2.0, 0.4) if c_d2_vals else 0.4
     if y_max is None:
         y_max = 1.05
 
@@ -86,11 +93,12 @@ def plot_robustness_contour(tau_hat, S2, loo_results, ax=None, title="Robustness
         ax.annotate('A_true', (r['C_D2'], r['C_Y2']),
                     textcoords='offset points', xytext=(6, 4), fontsize=9, fontweight='bold')
 
-    # RV_q point on the C_Y² = C_D² diagonal
-    if RV <= 1.0:
-        ax.scatter([RV], [RV], marker='D', color='black', s=110, zorder=6,
-                   label=fr'$RV_q = {RV:.3f}$')
-        ax.annotate(fr'$RV_q={RV:.3f}$', (RV, RV),
+    # f_q = |τ̂|/√S²: where the danger isoline crosses C_D²=C_Y² in this parameterisation.
+    # Labelled f_q (Cohen's f), not RV_q, to distinguish from the partial-R² robustness value.
+    if f_q <= 1.0:
+        ax.scatter([f_q], [f_q], marker='D', color='black', s=110, zorder=6,
+                   label=fr'$f_q = {f_q:.3f}$')
+        ax.annotate(fr'$f_q={f_q:.3f}$', (f_q, f_q),
                     textcoords='offset points', xytext=(6, -14), fontsize=9,
                     fontweight='bold')
 
@@ -102,4 +110,4 @@ def plot_robustness_contour(tau_hat, S2, loo_results, ax=None, title="Robustness
     ax.legend(fontsize=9, loc='upper right')
     ax.grid(True, alpha=0.3)
 
-    return ax, RV
+    return ax, f_q
