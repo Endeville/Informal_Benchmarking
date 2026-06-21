@@ -162,6 +162,19 @@ def compute_partial_R2_DY(Y, D, X) -> float:
     return _partial_R2(Y, X, D)
 
 
+def compute_RV_q(tau_hat: float, S2: float) -> float:
+    """
+    Robustness Value for the point estimate (C&H 2020, RV_q with q=1).
+
+    Minimum equal partial-R² (C_Y²=C_D²=k) such that the bias bound equals
+    |τ̂|, i.e., a confounder of strength k could fully explain away the point
+    estimate.  Always ≥ RV_α because erasing the estimate requires less
+    confounding than erasing significance.
+    """
+    f = abs(tau_hat) / np.sqrt(max(S2, 1e-15))
+    return 0.5 * (np.sqrt(f**4 + 4 * f**2) - f**2)
+
+
 def compute_RV_alpha_canonical(tau_hat, se, S2, alpha=0.05, df=None):
     """
     Canonical C&H (2020) significance-based Robustness Value.

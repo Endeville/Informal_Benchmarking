@@ -4,6 +4,7 @@ Sweep-level evaluation metrics for OVB sensitivity analysis experiments.
 Accepts per-trial arrays of shape (n_multipliers, n_trials) and returns
 (n_multipliers,) sweep summaries for cross-experiment comparison.
 
+  cliff_location       — shared interpolated cliff metric (cliff_m, cliff_r)
   sign_error_rate      — fraction of trials with sign(τ̂) ≠ sign(τ_true)
   bound_efficiency     — mean B_max/|τ̂| and (B_max − |OVB|) on valid trials
   decision_quality     — false-reassurance and false-alarm rates for an RV rule
@@ -11,6 +12,41 @@ Accepts per-trial arrays of shape (n_multipliers, n_trials) and returns
   compute_sweep_metrics — convenience wrapper returning all Layer-1 metrics at once
 """
 import numpy as np
+
+
+# ── Cliff location (shared standard) ─────────────────────────────────────────
+
+def cliff_location(
+    multipliers,
+    coverage_pct,
+    r_values=None,
+    level: float = 50.0,
+) -> tuple:
+    """Locate the descending crossing of `level`% coverage by linear interpolation.
+
+    Returns (cliff_m, cliff_r) where cliff_m is the interpolated multiplier where
+    mean coverage first descends through `level`%, and cliff_r is mean r linearly
+    interpolated at cliff_m.  Returns (nan, nan) if coverage never crosses `level`.
+
+    multipliers  : (n_multipliers,)  m values, monotone ascending
+    coverage_pct : (n_multipliers,)  coverage in % in [0, 100]
+    r_values     : (n_multipliers,)  mean r = B_oracle/B_max per multiplier, or None
+    level        : coverage threshold in % (default 50.0)
+    """
+    ms  = np.asarray(multipliers, dtype=float)
+    cov = np.asarray(coverage_pct, dtype=float)
+    r   = np.asarray(r_values, dtype=float) if r_values is not None else None
+
+    for i in range(len(cov) - 1):
+        if cov[i] >= level > cov[i + 1]:
+            frac    = (level - cov[i]) / (cov[i + 1] - cov[i])
+            cliff_m = float(ms[i] + frac * (ms[i + 1] - ms[i]))
+            if r is None:
+                return cliff_m, np.nan
+            cliff_r = float(r[i] + frac * (r[i + 1] - r[i]))
+            return cliff_m, cliff_r
+
+    return np.nan, np.nan
 
 
 # ── Per-multiplier summaries ──────────────────────────────────────────────────

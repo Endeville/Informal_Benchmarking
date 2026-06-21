@@ -1,12 +1,24 @@
+# Python
 .venv/
 __pycache__/
 *.pyc
 *.pyo
-.idea/
 *.egg-info/
 dist/
 build/
+
+# IDE / tools
+.idea/
+.claude/
+CLAUDE.md
 .DS_Store
+
+# Notebook outputs
 notebooks/figures/
 notebooks/results/*.npy
-CLAUDE.md
+
+# Paper-writing artefacts (not part of experiments)
+sections/
+paper.zip
+resources/
+*.pdf
