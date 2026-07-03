@@ -2,6 +2,8 @@
 
 Monte Carlo evaluation of the Cinelli–Hazlett / Chernozhukov leave-one-out (LOO) omitted-variable-bias sensitivity bound. The DGP is fully controlled so god-mode quantities (true bias, oracle bound) can be compared against the practitioner-facing bound to identify when and why the tool fails.
 
+This repository is part of the 2026 Research Project of [TU Delft](https://github.com/TU-Delft-CSE/Research-Project).
+
 ---
 
 ## Notebook → Paper-Experiment Mapping
